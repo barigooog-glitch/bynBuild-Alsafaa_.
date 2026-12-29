@@ -7,6 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,7 +23,7 @@ object Notifications {
 
     const val PERSISTENT = "alsafa_persistent"
     const val ADHAN = "alsafa_adhan_playback"
-    const val PRAYER_SOUND = "alsafa_prayer_sound"
+    const val PRAYER_SOUND = "alsafa_prayer_adhan"
     const val PRAYER_SILENT = "alsafa_prayer_silent"
     private const val TEST = "alsafa_test"
 
@@ -34,12 +37,19 @@ object Notifications {
             if (mute) channel.setSound(null, null)
             manager(context).createNotificationChannel(channel)
         }
-        channel(PERSISTENT, "الإشعار الدائم", NotificationManager.IMPORTANCE_LOW, true)
+        channel(PERSISTENT, Store.t(context, "الإشعار الدائم", "Persistent notification", "Notification permanente"), NotificationManager.IMPORTANCE_LOW, true)
         // صوت الأذان يشغّله AdhanService، لذا القناة نفسها صامتة.
-        channel(ADHAN, "الأذان", NotificationManager.IMPORTANCE_HIGH, true)
-        channel(PRAYER_SOUND, "تنبيهات الصلاة", NotificationManager.IMPORTANCE_HIGH, false)
-        channel(PRAYER_SILENT, "تنبيهات الصلاة الصامتة", NotificationManager.IMPORTANCE_DEFAULT, true)
-        channel(TEST, "اختبار الصفى", NotificationManager.IMPORTANCE_DEFAULT, false)
+        channel(ADHAN, Store.t(context, "الأذان", "Adhan", "Adhan"), NotificationManager.IMPORTANCE_HIGH, true)
+        manager(context).deleteNotificationChannel("alsafa_prayer_sound")
+        val adhan = NotificationChannel(PRAYER_SOUND, Store.t(context, "تنبيهات الصلاة بالأذان", "Prayer alerts with adhan", "Alertes avec adhan"), NotificationManager.IMPORTANCE_HIGH)
+        adhan.setSound(
+            android.net.Uri.parse("android.resource://${context.packageName}/raw/adhan_1"),
+            android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM).build(),
+        )
+        manager(context).createNotificationChannel(adhan)
+        channel(PRAYER_SILENT, Store.t(context, "تنبيهات الصلاة الصامتة", "Silent prayer alerts", "Alertes silencieuses"), NotificationManager.IMPORTANCE_DEFAULT, true)
+        channel(TEST, Store.t(context, "اختبار الصفى", "Al-Safa test", "Test Al-Safa"), NotificationManager.IMPORTANCE_DEFAULT, true)
     }
 
     fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -52,9 +62,14 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_stat_prayer)
             .setContentIntent(openApp(context))
 
+    /** مدة اللون الأحمر قبل الصلاة وبعدها. */
+    const val WINDOW = 20 * 60_000L
+
     fun persistent(context: Context): Notification {
         createChannels(context)
-        val next = Store.next(context, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        // الصلاة التي دخل وقتها منذ أقل من 20 دقيقة، وإلا القادمة.
+        val shown = Store.next(context, now - WINDOW)
         val dismissed = PendingIntent.getBroadcast(
             context, 1,
             Intent(context, BootReceiver::class.java).setAction(BootReceiver.ACTION_RESTORE),
@@ -63,21 +78,38 @@ object Notifications {
         val builder = builder(context, PERSISTENT)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setDeleteIntent(dismissed)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-        if (next == null) {
-            builder.setContentTitle("الصفى الإسلامي").setContentText("افتح التطبيق لتحديث المواقيت")
-        } else {
-            val clock = SimpleDateFormat("HH:mm", Locale.US).format(Date(next.time))
-            builder.setContentTitle("الصلاة القادمة: ${next.name}")
-                .setContentText("على الساعة $clock")
-                .setWhen(next.time)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) builder.setChronometerCountDown(true)
+        if (shown == null) {
+            return builder.setContentTitle(Store.t(context, "الصفى الإسلامي", "Al-Safa Islamic", "Al-Safa Islamique"))
+                .setContentText(Store.t(context, "افتح التطبيق لتحديث المواقيت", "Open the app to update times", "Ouvrez l’application pour actualiser")).build()
         }
-        return builder.build()
+        val date = Date(shown.time)
+        val half = java.util.Calendar.getInstance().apply { time = date }.get(java.util.Calendar.AM_PM)
+        val clock = SimpleDateFormat("hh:mm", Locale.US).format(date) +
+            if (half == java.util.Calendar.AM) Store.t(context, " ص", " AM", " AM") else Store.t(context, " م", " PM", " PM")
+        val header = listOf(Store.hijri(context, now), Store.prefs(context).getString("city", "") ?: "")
+            .filter { it.isNotEmpty() }.joinToString("  |  ")
+        val after = shown.time <= now
+        val red = after || shown.time - now <= WINDOW
+        val id = if (red) R.id.red else R.id.normal
+        val views = RemoteViews(context.packageName, R.layout.notification_prayer)
+        views.setInt(R.id.root, "setLayoutDirection",
+            Store.t(context, "rtl", "ltr", "ltr").let { if (it == "rtl") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR })
+        views.setTextViewText(R.id.header, header)
+        views.setTextViewText(R.id.prayer, "${Store.prayerName(context, shown.name)}${Store.t(context, "،", ",", ",")} $clock")
+        views.setViewVisibility(R.id.red, if (red) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.normal, if (red) View.GONE else View.VISIBLE)
+        views.setChronometer(
+            id, SystemClock.elapsedRealtime() + shown.time - now, if (after) "+ %s" else "- %s", true,
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) views.setChronometerCountDown(id, !after)
+        return builder.setContentTitle(header).setContentText("${Store.prayerName(context, shown.name)}${Store.t(context, "،", ",", ",")} $clock")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(views)
+            .build()
     }
 
     fun refreshPersistent(context: Context) {
@@ -90,8 +122,8 @@ object Notifications {
         manager(context).notify(
             PRAYER_ID,
             builder(context, channel)
-                .setContentTitle("حان الآن وقت صلاة $name")
-                .setContentText("الصفى الإسلامي")
+                .setContentTitle(Store.prayerTitle(context, name))
+                .setContentText(Store.t(context, "الصفى الإسلامي", "Al-Safa Islamic", "Al-Safa Islamique"))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .build(),
@@ -103,8 +135,8 @@ object Notifications {
         manager(context).notify(
             TEST_ID,
             builder(context, TEST)
-                .setContentTitle("الصفى الإسلامي")
-                .setContentText("هذا إشعار اختباري")
+                .setContentTitle(Store.t(context, "الصفى الإسلامي", "Al-Safa Islamic", "Al-Safa Islamique"))
+                .setContentText(Store.t(context, "هذا إشعار اختباري", "This is a test notification", "Ceci est une notification de test"))
                 .setAutoCancel(true)
                 .build(),
         )

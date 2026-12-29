@@ -35,10 +35,40 @@ class MainActivity : FlutterActivity() {
             "sync" -> sync(call)
             "requestNotifications" -> requestNotifications()
             "testNotification" -> Notifications.test(this)
-            "testAdhan" -> AdhanService.play(this, "(تجربة)")
+            "testAdhan" -> AdhanService.play(this, Store.t(this, "(تجربة)", "(test)", "(test)"))
             "stopAdhan" -> AdhanService.stop(this)
             "openExactAlarmSettings" -> openExactAlarmSettings()
             "openAppSettings" -> openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            "nearbyMosques" -> startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(Store.t(this, "مسجد", "mosque", "mosquée")))),
+            )
+            "setAdhan" -> Store.prefs(this).edit()
+                .putString("adhan_uri", "android.resource://$packageName/raw/${call.argument<String>("res")}")
+                .apply()
+            "geo" -> {
+                geo(call, result)
+                return
+            }
+            "openUrl" -> startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url"))),
+            )
+            "share" -> startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text")),
+                    null,
+                ),
+            )
+            "calendar" -> {
+                val begin = call.argument<Number>("begin")!!.toLong()
+                startActivity(
+                    Intent(Intent.ACTION_INSERT)
+                        .setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                        .putExtra(android.provider.CalendarContract.Events.TITLE, call.argument<String>("title"))
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+                        .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, begin + 15 * 60_000L),
+                )
+            }
             "pickAdhan" -> {
                 pickAdhan(result)
                 return
@@ -56,10 +86,39 @@ class MainActivity : FlutterActivity() {
         Store.prefs(this).edit()
             .putString("alarms", JSONArray(list.map { JSONObject(it) }).toString())
             .putBoolean("persistent_enabled", call.argument<Boolean>("persistent") ?: true)
+            .putString("lang", call.argument<String>("lang") ?: "ar")
+            .putString("city", call.argument<String>("city") ?: "")
+            .putString("dates", JSONObject(call.argument<Map<String, String>>("dates") ?: emptyMap<String, String>()).toString())
             .putBoolean("silent", call.argument<Boolean>("silent") ?: true)
             .apply()
         PrayerScheduler.scheduleNext(this)
         PrayerForegroundService.apply(this)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun geo(call: MethodCall, result: MethodChannel.Result) {
+        val query = call.argument<String>("q")
+        val lat = call.argument<Double>("lat")
+        val lon = call.argument<Double>("lon")
+        Thread {
+            try {
+                val coder = android.location.Geocoder(this, java.util.Locale(call.argument<String>("lang") ?: "ar"))
+                val found = if (query != null) coder.getFromLocationName(query, 1)
+                else coder.getFromLocation(lat!!, lon!!, 1)
+                val place = found?.firstOrNull()?.let {
+                    val town = it.locality ?: it.subAdminArea ?: it.adminArea
+                    mapOf(
+                        "name" to listOfNotNull(town, it.countryName).joinToString("، "),
+                        "code" to (it.countryCode ?: ""),
+                        "lat" to it.latitude,
+                        "lon" to it.longitude,
+                    )
+                }
+                runOnUiThread { result.success(place) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("GEO", e.message, null) }
+            }
+        }.start()
     }
 
     private fun requestNotifications() {

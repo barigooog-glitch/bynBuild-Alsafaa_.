@@ -26,6 +26,14 @@ jobs:
           cache: true
 
       - run: flutter pub get
+
+      # The source archive may not contain Gradle wrapper binaries. Generate a
+      # matching wrapper in CI instead of failing with 'gradlew not found'.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+      - run: gradle wrapper --gradle-version 9.5.0
+
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --release

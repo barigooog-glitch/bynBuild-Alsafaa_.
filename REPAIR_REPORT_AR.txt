@@ -1,0 +1,18 @@
+تقرير الإصلاح — تطبيق الصفاء Alsafaa
+
+التعديلات المنفذة:
+1) إضافة Kotlin Android Gradle Plugin صراحةً إلى android/app/build.gradle.kts؛ المشروع يحتوي ملفات Kotlin وكان تعريف الإضافة غير موجود في ملف التطبيق.
+2) حماية قراءة إعداد ThemeMode من قيمة محفوظة غير صالحة حتى لا يتعطل التطبيق بسبب فهرس خارج حدود ThemeMode.values.
+3) تعديل GitHub Actions لتثبيت Gradle 9.5.0 وتوليد Gradle Wrapper أثناء CI؛ أرشيف المصدر الأصلي لم يكن يحتوي gradlew أو gradlew.bat أو gradle-wrapper.jar.
+4) التحقق من سلامة ملفات JSON الخاصة بالقرآن والأذكار.
+
+حدود التحقق:
+- لم يتوفر Flutter أو Dart أو Gradle في بيئة الفحص الحالية، لذلك لم يمكن تشغيل flutter analyze أو flutter test أو بناء APK فعلياً.
+- لا يمكن ضمان خلو المشروع من جميع أخطاء البناء قبل تنفيذ هذه الاختبارات في بيئة Flutter/Android SDK متوافقة.
+- يحتوي المشروع حالياً على 6 ملفات صوت أذان مضمّنة (adhan_1 إلى adhan_6)، وليس 7.
+
+خطوات التحقق بعد فتح المشروع في بيئة Flutter:
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release

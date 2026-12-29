@@ -1,8 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'l10n.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'extras.dart';
 import 'prayer_calculator.dart';
 
 const nativeChannel = MethodChannel('dz.alsafa.app/background');
@@ -15,27 +18,40 @@ class AppSettings extends ChangeNotifier {
   static final AppSettings instance = AppSettings._();
 
   late SharedPreferences _prefs;
-  bool dark = false;
-  bool brown = true;
+  ThemeMode themeMode = ThemeMode.system;
+  int seed = 0xffc98a1b;
+  double fontScale = 1;
   bool persistent = true;
   bool silent = true;
   double latitude = 36.7538;
   double longitude = 3.0588;
   String city = 'الجزائر العاصمة';
   String? adhanFile;
+  String country = 'DZ';
+  bool autoLocate = true;
   final Map<String, bool> adhan = {for (final p in prayerNames) p: true};
   final Map<String, int> offsets = {for (final p in prayerNames) p: 0};
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
-    dark = _prefs.getBool('dark') ?? false;
-    brown = _prefs.getBool('brown') ?? true;
+    lang = _prefs.getString('lang') ?? 'ar';
+    final savedTheme = _prefs.getInt('themeMode') ??
+        (_prefs.getBool('dark') == true ? ThemeMode.dark.index : ThemeMode.system.index);
+    themeMode = ThemeMode.values[
+      savedTheme >= 0 && savedTheme < ThemeMode.values.length
+          ? savedTheme
+          : ThemeMode.system.index
+    ];
+    seed = _prefs.getInt('seed') ?? 0xffc98a1b;
+    fontScale = _prefs.getDouble('fontScale') ?? 1;
     persistent = _prefs.getBool('persistent') ?? true;
     silent = _prefs.getBool('silent') ?? true;
     latitude = _prefs.getDouble('lat') ?? latitude;
     longitude = _prefs.getDouble('lon') ?? longitude;
     city = _prefs.getString('city') ?? city;
     adhanFile = _prefs.getString('adhanFile');
+    country = _prefs.getString('country') ?? 'DZ';
+    autoLocate = _prefs.getBool('autoLocate') ?? true;
     for (final p in prayerNames) {
       adhan[p] = _prefs.getBool('adhan_$p') ?? true;
       offsets[p] = _prefs.getInt('offset_$p') ?? 0;
@@ -44,13 +60,17 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> save() async {
     notifyListeners();
-    await _prefs.setBool('dark', dark);
-    await _prefs.setBool('brown', brown);
+    await _prefs.setString('lang', lang);
+    await _prefs.setInt('themeMode', themeMode.index);
+    await _prefs.setInt('seed', seed);
+    await _prefs.setDouble('fontScale', fontScale);
     await _prefs.setBool('persistent', persistent);
     await _prefs.setBool('silent', silent);
     await _prefs.setDouble('lat', latitude);
     await _prefs.setDouble('lon', longitude);
     await _prefs.setString('city', city);
+    await _prefs.setString('country', country);
+    await _prefs.setBool('autoLocate', autoLocate);
     final file = adhanFile;
     if (file != null) await _prefs.setString('adhanFile', file);
     for (final p in prayerNames) {
@@ -59,8 +79,23 @@ class AppSettings extends ChangeNotifier {
     }
   }
 
+  Future<void> reset() async {
+    themeMode = ThemeMode.system;
+    seed = 0xffc98a1b;
+    fontScale = 1;
+    persistent = true;
+    silent = true;
+    for (final p in prayerNames) {
+      adhan[p] = true;
+      offsets[p] = 0;
+    }
+    await save();
+    await sync();
+  }
+
   Map<String, DateTime> timesFor(DateTime date) =>
-      PrayerCalculator.forDate(latitude, longitude, date, offsets: offsets);
+      PrayerCalculator.forDate(latitude, longitude, date,
+          offsets: offsets, country: country);
 
   /// أول صلاة بعد [now].
   MapEntry<String, DateTime> nextPrayer(DateTime now) {
@@ -80,7 +115,7 @@ class AppSettings extends ChangeNotifier {
     for (var d = 0; d < scheduledDays; d++) {
       final date = DateTime(now.year, now.month, now.day + d);
       for (final entry in timesFor(date).entries) {
-        if (entry.value.isAfter(now)) {
+        if (entry.value.isAfter(now.subtract(const Duration(minutes: 20)))) {
           alarms.add({
             'name': entry.key,
             'time': entry.value.millisecondsSinceEpoch,
@@ -91,6 +126,14 @@ class AppSettings extends ChangeNotifier {
     }
     await nativeChannel.invokeMethod<void>('sync', {
       'alarms': alarms,
+      'city': tr(city),
+      'lang': lang,
+      'dates': {
+        for (var d = 0; d < scheduledDays; d++)
+          DateFormat('yyyy-MM-dd', 'en')
+                  .format(DateTime(now.year, now.month, now.day + d)):
+              hijriDate(DateTime(now.year, now.month, now.day + d)),
+      },
       'persistent': persistent,
       'silent': silent,
     });
@@ -104,26 +147,49 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> locate() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      throw Exception('فعّل خدمة الموقع في الهاتف');
-    }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      throw Exception('لم يُمنح إذن الموقع');
+      throw Exception(tr('لم يُمنح إذن الموقع'));
     }
+    // إذا كان الموقع مغلقاً يعرض أندرويد نافذة تشغيله من هنا.
     final position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
-        timeLimit: Duration(seconds: 30),
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 40),
       ),
     );
     latitude = position.latitude;
     longitude = position.longitude;
+    autoLocate = true;
     city = 'موقعي الحالي';
+    try {
+      final place = await nativeChannel.invokeMapMethod<String, Object>(
+          'geo', {'lat': latitude, 'lon': longitude, 'lang': lang});
+      if (place != null) {
+        city = place['name'] as String;
+        country = place['code'] as String;
+      }
+    } on PlatformException {
+      // بدون إنترنت قد لا يتوفر اسم البلدية؛ الإحداثيات تكفي للحساب.
+    }
+    await save();
+    await sync();
+  }
+
+  /// اختيار يدوي لأي بلدية أو مدينة بالاسم.
+  Future<void> search(String query) async {
+    final place = await nativeChannel
+        .invokeMapMethod<String, Object>('geo', {'q': query, 'lang': lang});
+    if (place == null) throw Exception(tr('لم يُعثر على المكان'));
+    latitude = place['lat'] as double;
+    longitude = place['lon'] as double;
+    city = place['name'] as String;
+    country = place['code'] as String;
+    autoLocate = false;
     await save();
     await sync();
   }

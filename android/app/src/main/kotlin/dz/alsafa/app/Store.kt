@@ -10,6 +10,25 @@ object Store {
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences("alsafa", Context.MODE_PRIVATE)
 
+    /** يختار النص حسب لغة التطبيق. */
+    fun t(context: Context, ar: String, en: String, fr: String): String =
+        when (prefs(context).getString("lang", "ar")) {
+            "en" -> en
+            "fr" -> fr
+            else -> ar
+        }
+
+    fun prayerName(context: Context, ar: String): String {
+        val latin = mapOf("الفجر" to "Fajr", "الظهر" to "Dhuhr", "العصر" to "Asr",
+            "المغرب" to "Maghrib", "العشاء" to "Isha")[ar] ?: return ar
+        return t(context, ar, latin, latin)
+    }
+
+    fun prayerTitle(context: Context, name: String): String {
+        val p = prayerName(context, name)
+        return t(context, "حان الآن وقت صلاة $p", "It is time for $p prayer", "C’est l’heure de la prière $p")
+    }
+
     fun persistent(context: Context) = prefs(context).getBoolean("persistent_enabled", false)
 
     fun alarms(context: Context): List<Prayer> {
@@ -19,6 +38,11 @@ object Store {
                 Prayer(it.optString("name"), it.optLong("time"), it.optBoolean("adhan", true))
             }
         }
+    }
+
+    fun hijri(context: Context, now: Long): String {
+        val key = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(now))
+        return org.json.JSONObject(prefs(context).getString("dates", "{}") ?: "{}").optString(key)
     }
 
     fun next(context: Context, after: Long): Prayer? =

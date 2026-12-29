@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
-    // يجب تطبيق إضافة Flutter بعد إضافة أندرويد.
+    id("org.jetbrains.kotlin.android")
+    // يجب تطبيق إضافة Flutter بعد إضافات Android وKotlin.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
