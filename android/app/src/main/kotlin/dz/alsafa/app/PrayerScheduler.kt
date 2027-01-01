@@ -10,7 +10,19 @@ import android.os.Build
 object PrayerScheduler {
     private const val REQUEST_CODE = 100
 
+    /** يلغي منبه «مواقيت العالم» الباقي من 1.43.0: المنبهات لا تُمحى عند تحديث التطبيق. */
+    private fun cancelCityAlarm(context: Context) {
+        Store.prefs(context).edit().remove("city_alarms").remove("city_last_fired").apply()
+        val pending = PendingIntent.getBroadcast(
+            context, 101, Intent(context, PrayerAlarmReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
+        pending.cancel()
+    }
+
     fun scheduleNext(context: Context) {
+        cancelCityAlarm(context)
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         // الرمز نفسه دائماً، فيستبدل المنبه الجديد المنبه القديم.
         val intent = Intent(context, PrayerAlarmReceiver::class.java)

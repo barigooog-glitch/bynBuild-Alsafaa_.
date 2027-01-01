@@ -2,20 +2,15 @@ import 'l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'app_settings.dart';
+import 'extras.dart';
 import 'home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Initialize AdMob
-  await MobileAds.instance.initialize();
-
   await initializeDateFormatting('ar');
   await AppSettings.instance.load();
-
   runApp(const AlSafaApp());
 }
 
@@ -25,39 +20,40 @@ class AlSafaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings.instance;
-
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
-        final seed = Color(settings.seed);
-
+        final seed = settings.classic ? Color(settings.seed) : Look.brown;
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          onGenerateTitle: (_) => tr('الصفى الإسلامي'),
+          onGenerateTitle: (_) => 'AL SAFA',
           locale: Locale(lang),
-          supportedLocales: const [
-            Locale('ar'),
-            Locale('en'),
-            Locale('fr'),
-          ],
-          localizationsDelegates:
-              GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('ar'), Locale('en'), Locale('fr')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           themeMode: settings.themeMode,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(settings.fontScale),
-            ),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(settings.fontScale)),
             child: child!,
           ),
           theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(seedColor: seed),
-            scaffoldBackgroundColor: const Color(0xfffff8ea),
+            colorScheme: ColorScheme.fromSeed(seedColor: seed).copyWith(
+                primary: settings.classic ? null : seed,
+                onPrimary: settings.classic ? null : Colors.white),
+            scaffoldBackgroundColor:
+                Color(settings.classic
+                ? 0xfffff8ea
+                : (Look.green ? 0xffeaf6ee : 0xffeaf4fb)),
           ),
           darkTheme: ThemeData(
             colorScheme: ColorScheme.fromSeed(
               seedColor: seed,
               brightness: Brightness.dark,
             ),
+            scaffoldBackgroundColor:
+                settings.classic
+                ? null
+                : Color(Look.green ? 0xff08180f : 0xff081522),
           ),
           home: const HomePage(),
         );

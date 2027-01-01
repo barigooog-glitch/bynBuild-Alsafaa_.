@@ -1,17 +1,24 @@
 import 'l10n.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import 'adhan_page.dart';
+import 'ads.dart';
+import 'ai/ai_chat_screen.dart';
 import 'adhkar_page.dart';
 import 'app_settings.dart';
+import 'qibla_page.dart';
 import 'quran_page.dart';
+import 'events/news_ticker.dart';
 import 'extras.dart';
+import 'prayer_list.dart';
+import 'library/library_page.dart';
 import 'settings_page.dart';
-import 'banner_ad_widget.dart';
+import 'tasbih/tasbih_page.dart';
+import 'update/update_ui.dart';
+import 'worship/worship_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -20,8 +27,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage>
-    with WidgetsBindingObserver {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final settings = AppSettings.instance;
   final _scroll = ScrollController();
   Timer? _timer;
@@ -30,24 +36,52 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => setState(() {}),
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _start();
+      checkForUpdate(context, force: true);
+      Ads.init();
+    });
   }
 
   Future<void> _start() => _run(() async {
         await nativeChannel.invokeMethod<void>('requestNotifications');
         await settings.sync();
-        if (settings.autoLocate) await settings.locate();
+        final asked = await _askedToLocate();
+        if (asked) {
+          await settings.locate();
+        } else {
+          await settings.locateOnFirstRun();
+        }
       });
+
+  /// هل فُتح التطبيق بزر «تحديث الموقع» في الإشعار؟
+  Future<bool> _askedToLocate() async =>
+      await nativeChannel.invokeMethod<bool>('consumeLocate') ?? false;
+
+  Future<void> _resume() async {
+    if (await _askedToLocate()) await settings.locate();
+    await settings.sync();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _run(settings.sync);
+      _run(_resume);
+      _checkUpdateOnResume();
     }
+  }
+
+  /// من ضغط على إشعار التحديث يرى النافذة فوراً، دون انتظار مهلة الفحص.
+  Future<void> _checkUpdateOnResume() async {
+    var tapped = false;
+    try {
+      tapped =
+          await nativeChannel.invokeMethod<bool>('consumeUpdate') ?? false;
+    } catch (_) {
+      // يبقى الفحص العادي.
+    }
+    if (mounted) await checkForUpdate(context, manual: tapped);
   }
 
   @override
@@ -58,10 +92,7 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  Future<void> _run(
-    Future<void> Function() action, [
-    String? done,
-  ]) async {
+  Future<void> _run(Future<void> Function() action, [String? done]) async {
     try {
       await action();
       if (done != null) _message(done);
@@ -72,9 +103,7 @@ class _HomePageState extends State<HomePage>
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(tr(text))),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(text))));
   }
 
   void _open(Widget page) => Navigator.push(
@@ -85,10 +114,9 @@ class _HomePageState extends State<HomePage>
   void _openSettings() => _open(const SettingsPage());
 
   void _toggleDark() => _run(() async {
-        settings.themeMode =
-            Theme.of(context).brightness == Brightness.dark
-                ? ThemeMode.light
-                : ThemeMode.dark;
+        settings.themeMode = Theme.of(context).brightness == Brightness.dark
+            ? ThemeMode.light
+            : ThemeMode.dark;
         await settings.save();
       });
 
@@ -104,7 +132,6 @@ class _HomePageState extends State<HomePage>
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final now = DateTime.now();
-    final times = settings.timesFor(now);
     final next = settings.nextPrayer(now);
 
     return MediaQuery.withClampedTextScaling(
@@ -116,26 +143,15 @@ class _HomePageState extends State<HomePage>
           padding: EdgeInsets.zero,
           children: [
             _header(look),
-
-            // إعلان البانر أعلى الواجهة الرئيسية
-            const SizedBox(height: 8),
-            const Center(
-              child: BannerAdWidget(),
-            ),
-
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
               child: Column(
                 children: [
                   _dateBar(look, now),
                   const SizedBox(height: 10),
-                  _nextCard(
-                    look,
-                    next.key,
-                    next.value.difference(now),
-                  ),
+                  _nextCard(look, next.key, next.value.difference(now)),
                   const SizedBox(height: 10),
-                  _timesRow(look, now, times, next.key),
+                  PrayerList(next: next),
                   const SizedBox(height: 10),
                   _actions(look),
                   const SizedBox(height: 10),
@@ -152,7 +168,6 @@ class _HomePageState extends State<HomePage>
 
   Widget _header(Look look) {
     final top = MediaQuery.paddingOf(context).top;
-
     return Stack(
       children: [
         Positioned(
@@ -168,7 +183,7 @@ class _HomePageState extends State<HomePage>
               stops: [0, .3],
             ).createShader(rect),
             child: Image.asset(
-              'assets/images/mosque.jpg',
+              Look.art('mosque.jpg'),
               fit: BoxFit.fitWidth,
               color: look.dark ? Colors.black54 : null,
               colorBlendMode: BlendMode.darken,
@@ -176,31 +191,25 @@ class _HomePageState extends State<HomePage>
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(14, top + 10, 14, 100),
-          child: Row(
+          // مجموع الشريط والمسافتين 100 كما كان، فلا يتحرك باقي الصفحة.
+          padding: EdgeInsets.fromLTRB(14, top + 10, 14, 40),
+          child: Column(children: [
+            Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _round(
-                look,
-                Icons.settings,
-                'الإعدادات',
-                _openSettings,
-              ),
+              const SizedBox(width: 48),
               Expanded(
                 child: Column(
                   children: [
                     Text(
-                      tr('الصفى الإسلامي'),
+                      'AL SAFA',
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w900,
                         color: look.ink,
                       ),
                     ),
-                    Text(
-                      'Al-Safa',
-                      style: TextStyle(color: look.ink),
-                    ),
+                    const SizedBox(height: 20),
                     Text(
                       tr('بالصلاة .. نرتقي'),
                       style: TextStyle(color: look.ink),
@@ -216,42 +225,33 @@ class _HomePageState extends State<HomePage>
               ),
             ],
           ),
+            const SizedBox(height: 8),
+            NewsTicker(now: DateTime.now(), lang: lang),
+          ]),
         ),
       ],
     );
   }
 
-  Widget _round(
-    Look look,
-    IconData icon,
-    String tip,
-    VoidCallback onTap,
-  ) =>
+  Widget _round(Look look, IconData icon, String tip, VoidCallback onTap) =>
       IconButton.filled(
         tooltip: tr(tip),
         onPressed: onTap,
         style: IconButton.styleFrom(
-          backgroundColor: Look.brown,
-          foregroundColor: Colors.white,
+          backgroundColor: Look.classic ? Look.brown : look.card,
+          foregroundColor: Look.classic ? Colors.white : look.ink,
         ),
-        icon: Icon(icon),
+        icon: Icon(icon, shadows: iconGlow),
       );
 
   Widget _dateBar(Look look, DateTime now) {
-    Widget cell(IconData icon, String label, String value) =>
-        Expanded(
+    Widget cell(IconData icon, String label, String value) => Expanded(
           child: Column(
             children: [
-              Icon(icon, color: Look.brown, size: 22),
+              Icon(icon, color: Look.brown, size: 22, shadows: iconGlow),
               FittedBox(
-                child: Text(
-                  tr(label),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: look.ink,
-                  ),
-                ),
-              ),
+                  child: Text(tr(label),
+                      style: TextStyle(fontSize: 11, color: look.ink))),
               FittedBox(
                 child: Text(
                   value,
@@ -268,69 +268,52 @@ class _HomePageState extends State<HomePage>
     return Panel(
       child: Row(
         children: [
-          cell(
-            Icons.calendar_month,
-            'التاريخ الميلادي',
-            DateFormat('yyyy-MM-dd', 'en').format(now),
-          ),
+          cell(Icons.calendar_month, 'التاريخ الميلادي',
+              DateFormat('yyyy-MM-dd', 'en').format(now)),
           cell(Icons.location_on, 'المدينة', tr(settings.city)),
-          cell(
-            Icons.nightlight_round,
-            'التاريخ الهجري',
-            hijriDate(now),
-          ),
+          cell(Icons.nightlight_round, 'التاريخ الهجري', hijriDate(now)),
         ],
       ),
     );
   }
 
-  Widget _nextCard(
-    Look look,
-    String name,
-    Duration remaining,
-  ) {
+  Widget _nextCard(Look look, String name, Duration remaining) {
     Widget art(String file) => ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Image.asset(
-            'assets/images/$file.jpg',
+            Look.art('$file.jpg'),
             width: 72,
             height: 96,
             fit: BoxFit.cover,
           ),
         );
 
+    final ink = Look.classic ? look.ink : Colors.white;
+
     return Panel(
+      selected: !Look.classic,
       child: Row(
         children: [
           art('dome'),
           Expanded(
             child: Column(
               children: [
-                Text(
-                  tr('الصلاة القادمة'),
-                  style: TextStyle(color: look.ink),
-                ),
+                Text(tr('الصلاة القادمة'), style: TextStyle(color: ink)),
                 Text(
                   tr('صلاة {}', tr(name)),
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w900,
-                    color: look.ink,
+                    color: ink,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 4,
-                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
                   decoration: BoxDecoration(
-                    color: remaining.inMinutes < 30
-                        ? Colors.red.shade700
-                        : null,
-                    gradient: remaining.inMinutes < 30
-                        ? null
-                        : Look.gradient,
+                    color: remaining.inMinutes < 30 ? Colors.red.shade700 : null,
+                    gradient: remaining.inMinutes < 30 ? null : Look.gradient,
                     borderRadius: BorderRadius.circular(30),
                   ),
                   child: FittedBox(
@@ -341,9 +324,7 @@ class _HomePageState extends State<HomePage>
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
-                        fontFeatures: [
-                          FontFeature.tabularFigures(),
-                        ],
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
@@ -357,84 +338,17 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _timesRow(
-    Look look,
-    DateTime now,
-    Map<String, DateTime> times,
-    String next,
-  ) {
-    // الشروق للعرض فقط، ولا يدخل في جدولة الأذان.
-    final items = <(String, DateTime, IconData)>[
-      ('الفجر', times['الفجر']!, Icons.wb_twilight),
-      ('الشروق', sunrise(settings, now), Icons.wb_sunny_outlined),
-      ('الظهر', times['الظهر']!, Icons.wb_sunny),
-      ('العصر', times['العصر']!, Icons.mosque_outlined),
-      ('المغرب', times['المغرب']!, Icons.mosque),
-      ('العشاء', times['العشاء']!, Icons.nightlight_round),
-    ];
-
-    return Row(
-      children: [
-        for (final (name, time, icon) in items)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Panel(
-                selected: name == next,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 3,
-                  vertical: 10,
-                ),
-                child: Column(
-                  children: [
-                    Icon(
-                      icon,
-                      color: name == next ? Colors.white : Look.brown,
-                    ),
-                    const SizedBox(height: 4),
-                    for (final text in [
-                      tr(name),
-                      DateFormat('HH:mm').format(time),
-                    ])
-                      FittedBox(
-                        child: Text(
-                          text,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: name == next
-                                ? Colors.white
-                                : look.ink,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   Widget _actions(Look look) {
-    Widget action(
-      IconData icon,
-      String label,
-      VoidCallback onTap,
-    ) =>
-        Panel(
+    Widget action(IconData icon, String label, VoidCallback onTap) => Panel(
           onTap: onTap,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: Look.brown, size: 20),
+              Icon(icon, color: Look.brown, size: 20, shadows: iconGlow),
               const SizedBox(width: 6),
               Flexible(
                 child: FittedBox(
-                  child: Text(
-                    tr(label),
-                    style: TextStyle(color: look.ink),
-                  ),
+                  child: Text(tr(label), style: TextStyle(color: look.ink)),
                 ),
               ),
             ],
@@ -448,32 +362,20 @@ class _HomePageState extends State<HomePage>
           child: action(
             Icons.refresh,
             'تحديث مواقيت الصلاة',
-            () => _run(
-              settings.sync,
-              'تم تحديث المواقيت والتنبيهات',
-            ),
+            () => _run(settings.sync, 'تم تحديث المواقيت والتنبيهات'),
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           flex: 2,
-          child: action(
-            Icons.location_on,
-            'تغيير الموقع',
-            _locate,
-          ),
+          child: action(Icons.location_on, 'تغيير الموقع', _locate),
         ),
       ],
     );
   }
 
   Widget _grid(Look look) {
-    Widget tile(
-      String title,
-      String subtitle,
-      Widget art,
-      VoidCallback onTap,
-    ) =>
+    Widget tile(String title, String subtitle, Widget art, VoidCallback onTap) =>
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(4),
@@ -481,10 +383,7 @@ class _HomePageState extends State<HomePage>
               onTap: onTap,
               child: Column(
                 children: [
-                  SizedBox(
-                    height: 46,
-                    child: Center(child: art),
-                  ),
+                  SizedBox(height: 64, child: Center(child: GlowBadge(child: art))),
                   const SizedBox(height: 4),
                   FittedBox(
                     child: Text(
@@ -498,10 +397,7 @@ class _HomePageState extends State<HomePage>
                   FittedBox(
                     child: Text(
                       tr(subtitle),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: look.ink,
-                      ),
+                      style: TextStyle(fontSize: 11, color: look.ink),
                     ),
                   ),
                 ],
@@ -509,186 +405,115 @@ class _HomePageState extends State<HomePage>
             ),
           ),
         );
-
-    Widget icon(IconData data) =>
-        Icon(data, size: 40, color: Look.brown);
-
+    Widget icon(IconData data) => Icon(data, size: 32, color: Look.classic ? const Color(0xff6b3a17) : Look.brown);
     Widget picture(String file) => ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.asset('assets/images/$file.jpg'),
+          borderRadius: BorderRadius.circular(30),
+          child: Image.asset(Look.art('$file.jpg'),
+              width: 46, height: 46, fit: BoxFit.cover),
         );
 
+    Widget asset(String file) =>
+        Image.asset(Look.art(file), width: 46, height: 46);
+
+    // لا تتكرر هنا أقسام الشريط السفلي.
     return Column(
       children: [
         Row(
           children: [
-            tile(
-              'المسجد القريب',
-              'ابحث عن مسجدك',
-              icon(Icons.mosque),
-              () {
-                _run(
-                  () => nativeChannel.invokeMethod<void>(
-                    'nearbyMosques',
-                  ),
-                );
-              },
-            ),
-            tile(
-              'الأذكار',
-              'طمأنينة قلبك',
-              picture('tasbih'),
-              () => _open(const AdhkarPage()),
-            ),
-            tile(
-              'القرآن الكريم',
-              '60 حزباً',
-              picture('quran'),
-              () => _open(const QuranPage()),
-            ),
+            tile('المسجد القريب', 'ابحث عن مسجدك', icon(Icons.mosque), () {
+              _run(() => nativeChannel.invokeMethod<void>('nearbyMosques'));
+            }),
+            tile('الأذكار', 'طمأنينة قلبك', picture('tasbih'),
+                () => _open(const AdhkarPage())),
+            tile('أصوات الأذان', 'اختر المؤذن', icon(Icons.volume_up),
+                () => _open(const AdhanPage())),
           ],
         ),
         Row(
           children: [
-            tile(
-              'الوضع الليلي',
-              'راحة لعينيك',
-              icon(Icons.palette),
-              _toggleDark,
-            ),
-            tile(
-              'الإشعارات',
-              'تنبيهات ذكية',
-              icon(Icons.notifications),
-              _openSettings,
-            ),
-            tile(
-              'اتجاه القبلة',
-              'من موقعك',
-              icon(Icons.explore),
-              _showQibla,
-            ),
+            tile('المسبحة الإلكترونية', 'عدّاد وأهداف', icon(Icons.touch_app),
+                () => _open(const TasbihPage())),
+            tile('المكتبة الإسلامية', 'أحاديث وسيرة', asset('ic_library.png'),
+                () => _open(const LibraryPage())),
+            tile('متابعة العبادات', 'سجلك اليومي', asset('ic_worship.png'),
+                () => _open(const WorshipPage())),
+          ],
+        ),
+        Row(
+          children: [
+            tile('مساعد الصفا', 'اسأل عن تفسير', icon(Icons.auto_awesome),
+                () => _open(const AiChatScreen())),
           ],
         ),
       ],
     );
   }
 
-  void _showQibla() {
-    final angle = qiblaBearing(
-      settings.latitude,
-      settings.longitude,
-    );
-
-    showDialog<void>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(tr('اتجاه القبلة')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Transform.rotate(
-              angle: angle * math.pi / 180,
-              child: const Icon(
-                Icons.navigation,
-                size: 90,
-                color: Look.brown,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              tr(
-                '{}° من الشمال باتجاه عقارب الساعة.\nالسهم يفترض أن أعلى الشاشة يشير إلى الشمال.',
-                angle.round(),
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  void _openQuran([int tab = 0]) => _open(Builder(
+      builder: (c) =>
+          Theme(data: quranTheme(c), child: QuranPage(initialTab: tab))));
 
   Widget _bottomBar(Look look) {
-    Widget item(
-      IconData icon,
-      String label,
-      VoidCallback onTap, {
-      bool active = false,
-    }) =>
-        Expanded(
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              padding: const EdgeInsets.symmetric(vertical: 7),
-              decoration: BoxDecoration(
-                gradient: active ? Look.gradient : null,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    color: active ? Colors.white : Look.brown,
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      tr(label),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: active ? Colors.white : look.ink,
-                      ),
+    final muted = look.ink.withValues(alpha: .55);
+
+    Widget item(IconData icon, String label, VoidCallback onTap,
+        {bool active = false}) {
+      final color = active ? Look.brown : muted;
+      return Expanded(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: active ? Look.brown.withValues(alpha: .13) : null,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: color, size: 28),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    tr(label),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight:
+                          active ? FontWeight.bold : FontWeight.normal,
+                      color: color,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-        );
+        ),
+      );
+    }
 
-    void toTop() => _scroll.animateTo(
-          0,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+    void toTop() => _scroll.animateTo(0,
+        duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
 
-    return Material(
-      color: look.card,
-      borderRadius: const BorderRadius.vertical(
-        top: Radius.circular(26),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Row(
-            children: [
-              item(Icons.mosque, 'الصلوات', toTop),
-              item(
-                Icons.volume_up,
-                'أصوات الأذان',
-                () => _open(const AdhanPage()),
-              ),
-              item(
-                Icons.home,
-                'الرئيسية',
-                toTop,
-                active: true,
-              ),
-              item(
-                Icons.settings,
-                'الإعدادات',
-                _openSettings,
-              ),
-              item(
-                Icons.auto_awesome,
-                'الأذكار',
-                () => _open(const AdhkarPage()),
-              ),
-            ],
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        child: Material(
+          color: look.card,
+          borderRadius: BorderRadius.circular(28),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                item(Icons.home_outlined, 'الرئيسية', toTop, active: true),
+                item(Icons.menu_book_outlined, 'القرآن', _openQuran),
+                item(Icons.explore_outlined, 'القبلة',
+                    () => _open(const QiblaPage())),
+                item(Icons.bookmark_border, 'المفضلة', () => _openQuran(3)),
+                item(Icons.settings_outlined, 'الإعدادات', _openSettings),
+              ],
+            ),
           ),
         ),
       ),

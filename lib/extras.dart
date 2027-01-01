@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'app_settings.dart';
+import 'events/islamic_events.dart';
 import 'prayer_calculator.dart';
 
 /// ألوان الواجهة في الوضعين الفاتح والمظلم.
@@ -15,17 +16,59 @@ class Look {
 
   final bool dark;
 
-  static const brown = Color(0xff9a5f2c);
-  static const gradient = LinearGradient(
-    begin: Alignment.topCenter,
-    end: Alignment.bottomCenter,
-    colors: [Color(0xffa96c35), Color(0xff6b3a17)],
-  );
+  static bool get classic => AppSettings.instance.classic;
+  static bool get green => AppSettings.instance.skin == 'green';
 
-  Color get background =>
-      dark ? const Color(0xff1b140f) : const Color(0xffead6c2);
-  Color get card => dark ? const Color(0xff33261c) : const Color(0xfffaeee2);
-  Color get ink => dark ? const Color(0xfffbead8) : const Color(0xff3d210f);
+  /// لون التمييز: أزرق في المظهر الأصلي وبني في القديم.
+  static Color get brown =>
+      Color(classic ? 0xff9a5f2c : (green ? 0xff16804a : 0xff1e6cdb));
+
+  static LinearGradient get gradient => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: classic
+            ? const [Color(0xffa96c35), Color(0xff6b3a17)]
+            : green
+                ? const [Color(0xff16804a), Color(0xff0d5a33)]
+                : const [Color(0xff1e6cdb), Color(0xff1550a8)],
+      );
+
+  /// مسار صورة حسب المظهر.
+  static String art(String file) =>
+      classic
+          ? 'assets/images/$file'
+          : 'assets/images/${green ? 'green' : 'blue'}/$file';
+
+  /// مجلد أيقونات بلونين: أزرق، أو أخضر في الوضع الأخضر.
+  static String folder(String name) =>
+      'assets/images/$name${green ? '_green' : ''}';
+
+  Color get background => Color(classic
+      ? (dark ? 0xff1b140f : 0xffead6c2)
+      : green
+          ? (dark ? 0xff08180f : 0xffeaf6ee)
+          : (dark ? 0xff081522 : 0xffeaf4fb));
+  Color get card => Color(classic
+      ? (dark ? 0xff33261c : 0xfffaeee2)
+      : green
+          ? (dark ? 0xff102a1c : 0xfff8fdf9)
+          : (dark ? 0xff122a44 : 0xfff8fcff));
+  Color get ink => Color(classic
+      ? (dark ? 0xfffbead8 : 0xff3d210f)
+      : green
+          ? (dark ? 0xffe4f5ea : 0xff103d27)
+          : (dark ? 0xffe6f2fb : 0xff123456));
+}
+
+/// ثيم صفحات القرآن: يبقى كما كان مهما تغير مظهر التطبيق.
+ThemeData quranTheme(BuildContext context) {
+  final brightness = Theme.of(context).brightness;
+  return ThemeData(
+    colorScheme: ColorScheme.fromSeed(
+        seedColor: Color(AppSettings.instance.seed), brightness: brightness),
+    scaffoldBackgroundColor:
+        brightness == Brightness.dark ? null : const Color(0xfffff8ea),
+  );
 }
 
 class Panel extends StatelessWidget {
@@ -57,7 +100,9 @@ class Panel extends StatelessWidget {
             color: selected ? null : look.card,
             gradient: selected ? Look.gradient : null,
             borderRadius: radius,
-            border: Border.all(color: Colors.white.withValues(alpha: .35)),
+            border: Border.all(
+                color: Colors.white
+                    .withValues(alpha: look.dark && !Look.classic ? .08 : .35)),
           ),
           child: child,
         ),
@@ -78,15 +123,8 @@ String hijriDate(DateTime date) {
     'محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى',
     'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة',
   ];
-  final days = DateTime.utc(date.year, date.month, date.day)
-      .difference(DateTime.utc(622, 7, 19))
-      .inDays;
-  int start(int y) => 354 * (y - 1) + (3 + 11 * y) ~/ 30;
-  var year = (30 * days + 10646) ~/ 10631;
-  final dayOfYear = days - start(year);
-  final month = math.min(11, (dayOfYear / 29.5).floor());
-  final day = dayOfYear - (29.5 * month).ceil() + 1;
-  return '$day ${tr(months[month])} $year';
+  final h = hijriOf(date);
+  return '${h.day} ${tr(months[h.month - 1])} ${h.year}';
 }
 
 /// زاوية القبلة بالدرجات من الشمال الحقيقي.
@@ -100,3 +138,42 @@ double qiblaBearing(double lat, double lon) {
   return (math.atan2(y, x) / rad + 360) % 360;
 }
 
+
+/// توهج ذهبي خفيف لأيقونات الشاشة الرئيسية.
+List<Shadow> get iconGlow => Look.classic
+    ? const [
+        Shadow(color: Color(0xccffc247), blurRadius: 10),
+        Shadow(color: Color(0x66ffd978), blurRadius: 20),
+      ]
+    : const [];
+
+/// حلقة مضيئة تحيط بأيقونة أو صورة في شبكة الأقسام.
+class GlowBadge extends StatelessWidget {
+  const GlowBadge({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 56,
+        height: 56,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+              colors: Look.classic
+                  ? const [Color(0xffffedbd), Color(0xffe0a13a)]
+                  : Look.green
+                      ? const [Color(0xffffffff), Color(0xffd5f2df)]
+                      : const [Color(0xffffffff), Color(0xffd5eaf7)]),
+          boxShadow: [
+            BoxShadow(
+                color: Look.classic
+                    ? const Color(0x99ffc247)
+                    : Look.brown.withValues(alpha: .33),
+                blurRadius: 14,
+                spreadRadius: 1),
+          ],
+        ),
+        child: ClipOval(child: Center(child: child)),
+      );
+}

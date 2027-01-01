@@ -2,9 +2,12 @@ import 'l10n.dart';
 import 'package:flutter/material.dart';
 
 import 'adhan_page.dart';
+import 'ads.dart';
 import 'app_links.dart';
 import 'app_settings.dart';
+import 'extras.dart';
 import 'prayer_calculator.dart';
+import 'update/update_ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -45,7 +48,7 @@ class _SettingsPageState extends State<SettingsPage> {
         margin: const EdgeInsets.only(bottom: 10),
         child: ExpansionTile(
           shape: const Border(),
-          leading: Icon(icon, color: const Color(0xffc98a1b)),
+          leading: Icon(icon, color: Look.brown),
           title: Text(tr(title),
               style: const TextStyle(fontWeight: FontWeight.bold)),
           childrenPadding: const EdgeInsets.all(8),
@@ -77,7 +80,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void _url(String url) => _call('openUrl', {'url': url});
 
   void _mail(String subject) => _url(
-      'mailto:$contactEmail?subject=${Uri.encodeComponent('Al-Safa: ${tr(subject)}')}');
+      'mailto:$contactEmail?subject=${Uri.encodeComponent('AL SAFA: ${tr(subject)}')}');
 
   void _info(String title, String text) => showDialog<void>(
         context: context,
@@ -108,12 +111,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final next = settings.nextPrayer(DateTime.now());
     return Scaffold(
       appBar: AppBar(title: Text(tr('الإعدادات')), centerTitle: true),
+      bottomNavigationBar: const AdBanner(),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: Image.asset('assets/images/mosque.jpg',
+            child: Image.asset(Look.art('mosque.jpg'),
                 height: 130, fit: BoxFit.cover),
           ),
           const SizedBox(height: 10),
@@ -127,6 +131,23 @@ class _SettingsPageState extends State<SettingsPage> {
               selected: {lang},
               onSelectionChanged: (v) => _change(() => lang = v.first),
             ),
+          ]),
+          _section(Icons.color_lens, 'اختر واجهة تطبيقك', [
+            for (final (skin, label, color) in const [
+              ('blue', 'الوضع الأزرق', Color(0xff1e6cdb)),
+              ('green', 'الوضع الأخضر', Color(0xff16804a)),
+              ('brown', 'الوضع البني', Color(0xff9a5f2c)),
+            ])
+              ListTile(
+                leading: CircleAvatar(backgroundColor: color, radius: 16),
+                title: Text(tr(label)),
+                trailing: settings.skin == skin
+                    ? Icon(Icons.check_circle, color: color)
+                    : null,
+                selected: settings.skin == skin,
+                selectedColor: color,
+                onTap: () => _change(() => settings.skin = skin),
+              ),
           ]),
           _section(Icons.palette, 'المظهر والتصميم', [
           SegmentedButton<ThemeMode>(
@@ -195,6 +216,17 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.persistent,
             onChanged: (v) => _change(() => settings.persistent = v),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.vibration),
+            title: Text(tr('الاهتزاز عند الأذان')),
+            subtitle: Text(tr('مرة واحدة عند دخول وقت كل صلاة')),
+            value: settings.vibrate,
+            onChanged: (v) async {
+              await _change(() => settings.vibrate = v);
+              // تجربة فورية عند التفعيل ليعرف المستخدم شكل الاهتزاز.
+              if (v) await _native('testVibration');
+            },
+          ),
           ListTile(title: Text(tr('الأذان التلقائي لكل صلاة'))),
           for (final p in prayerNames)
             SwitchListTile(
@@ -214,6 +246,35 @@ class _SettingsPageState extends State<SettingsPage> {
           _button(Icons.stop, 'إيقاف الأذان', () => _native('stopAdhan')),
           ]),
           _section(Icons.tune, 'ضبط المواقيت (بالدقائق)', [
+            for (final p in prayerNames)
+              ListTile(
+                title: Text(tr(p)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.remove),
+                      onPressed: settings.offsets[p]! <= -30
+                          ? null
+                          : () => _change(() =>
+                              settings.offsets[p] = settings.offsets[p]! - 1),
+                    ),
+                    SizedBox(
+                      width: 36,
+                      child: Text('${settings.offsets[p]}',
+                          textAlign: TextAlign.center,
+                          textDirection: TextDirection.ltr),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add),
+                      onPressed: settings.offsets[p]! >= 30
+                          ? null
+                          : () => _change(() =>
+                              settings.offsets[p] = settings.offsets[p]! + 1),
+                    ),
+                  ],
+                ),
+              ),
           ]),
           _section(Icons.security, 'الأذونات', [
             _button(Icons.notifications_active, 'اختبار الإشعار',
@@ -248,20 +309,31 @@ class _SettingsPageState extends State<SettingsPage> {
                 if (l.value.isNotEmpty)
                   _button(Icons.link, l.key, () => _url(l.value)),
             ]),
+          _section(Icons.system_update, 'التحديثات', [
+            _button(Icons.refresh, 'التحقق من التحديثات',
+                () => checkForUpdate(context, manual: true)),
+          ]),
           _section(Icons.info, 'حول التطبيق', [
             _button(
                 Icons.info_outline,
-                'حول الصفى',
-                () => _info('الصفى الإسلامي',
+                'حول AL SAFA',
+                () => _info('AL SAFA',
                     'مواقيت الصلاة والأذان والقرآن والأذكار.')),
             _button(Icons.star, 'قيّم التطبيق', () => _url(storeUrl)),
             _button(Icons.share, 'شارك التطبيق',
-                () => _call('share', {'text': '${tr('تطبيق الصفى الإسلامي')}\n$storeUrl'})),
+                () => _call('share', {'text': '${tr('تطبيق AL SAFA')}\n$storeUrl'})),
             _button(
                 Icons.privacy_tip,
                 'الخصوصية',
                 () => _info('الخصوصية',
-                    'إعداداتك وموقعك تُحفظ على هاتفك، ولا يرسلها التطبيق إلى خادم خاص به.')),
+                    'إعداداتك وموقعك تُحفظ على هاتفك. تعرض Google AdMob إعلانات وقد تجمع بيانات الجهاز.')),
+            FutureBuilder<bool>(
+              future: Ads.privacyOptionsRequired(),
+              builder: (_, snapshot) => snapshot.data == true
+                  ? _button(Icons.ads_click, 'خيارات خصوصية الإعلانات',
+                      Ads.showPrivacyOptions)
+                  : const SizedBox.shrink(),
+            ),
             ListTile(title: Text(tr('الإصدار {}', appVersion))),
           ]),
           _button(Icons.restore, 'استعادة الإعدادات الافتراضية', _confirmReset),

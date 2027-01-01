@@ -17,9 +17,12 @@ import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private var pickResult: MethodChannel.Result? = null
+    private var notificationResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        io.flutter.plugin.common.EventChannel(flutterEngine.dartExecutor.binaryMessenger, "dz.alsafa.app/compass")
+            .setStreamHandler(Compass(this))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dz.alsafa.app/background")
             .setMethodCallHandler { call, result ->
                 try {
@@ -30,13 +33,34 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "sync" -> sync(call)
-            "requestNotifications" -> requestNotifications()
+            "consumeLocate" -> {
+                val locate = intent?.action == Notifications.ACTION_LOCATE
+                if (locate) intent.action = Intent.ACTION_MAIN
+                result.success(locate)
+                return
+            }
+            "consumeUpdate" -> {
+                val update = intent?.action == Notifications.ACTION_UPDATE
+                if (update) intent.action = Intent.ACTION_MAIN
+                result.success(update)
+                return
+            }
+            "requestNotifications" -> {
+                requestNotifications(result)
+                return
+            }
             "testNotification" -> Notifications.test(this)
             "testAdhan" -> AdhanService.play(this, Store.t(this, "(تجربة)", "(test)", "(test)"))
             "stopAdhan" -> AdhanService.stop(this)
+            "testVibration" -> AdhanVibration.play(this)
             "openExactAlarmSettings" -> openExactAlarmSettings()
             "openAppSettings" -> openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
             "nearbyMosques" -> startActivity(
@@ -69,8 +93,67 @@ class MainActivity : FlutterActivity() {
                         .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, begin + 15 * 60_000L),
                 )
             }
+            "quranPlay" -> {
+                AdhanService.stop(this)
+                QuranAudio.play(this, call.argument<String>("reciter")!!, call.argument<Int>("surah")!!,
+                    call.argument<Int>("from")!!, call.argument<Int>("to")!!)
+            }
+            "quranStop" -> QuranAudio.stop()
+            "quranPause" -> QuranAudio.pause()
+            "quranResume" -> QuranAudio.resume()
+            "quranSkip" -> QuranAudio.skip(call.argument<Int>("direction")!!)
+            "quranStatus" -> {
+                result.success(QuranAudio.status())
+                return
+            }
+            "quranDownload" -> {
+                val reciter = call.argument<String>("reciter")!!
+                val surah = call.argument<Int>("surah")!!
+                val to = call.argument<Int>("to")!!
+                Thread {
+                    try {
+                        QuranAudio.download(applicationContext, reciter, surah, to)
+                        runOnUiThread { result.success(null) }
+                    } catch (e: Exception) {
+                        runOnUiThread { result.error("AUDIO", e.message, null) }
+                    }
+                }.start()
+                return
+            }
             "pickAdhan" -> {
                 pickAdhan(result)
+                return
+            }
+            "appInfo" -> {
+                result.success(Updater.appInfo(this))
+                return
+            }
+            "scheduleUpdateCheck" -> UpdateCheckJob.schedule(applicationContext, call.argument<String>("repo")!!)
+            "updateDir" -> {
+                result.success(Updater.dir(this).absolutePath)
+                return
+            }
+            "verifyApk" -> {
+                val path = call.argument<String>("path")!!
+                val sha = call.argument<String>("sha256")!!
+                background(result) { Updater.verify(applicationContext, path, sha) }
+                return
+            }
+            "canInstall" -> {
+                result.success(Updater.canInstall(this))
+                return
+            }
+            "openInstallSettings" -> Updater.openInstallSettings(this)
+            "installApk" -> {
+                val path = call.argument<String>("path")!!
+                background(result) {
+                    Updater.install(applicationContext, path)
+                    null
+                }
+                return
+            }
+            "installStatus" -> {
+                result.success(Updater.status)
                 return
             }
             else -> {
@@ -79,6 +162,18 @@ class MainActivity : FlutterActivity() {
             }
         }
         result.success(null)
+    }
+
+    /** عمل ثقيل خارج خيط الواجهة. */
+    private fun background(result: MethodChannel.Result, work: () -> Any?) {
+        Thread {
+            try {
+                val value = work()
+                runOnUiThread { result.success(value) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("UPDATE", e.message, null) }
+            }
+        }.start()
     }
 
     private fun sync(call: MethodCall) {
@@ -90,6 +185,7 @@ class MainActivity : FlutterActivity() {
             .putString("city", call.argument<String>("city") ?: "")
             .putString("dates", JSONObject(call.argument<Map<String, String>>("dates") ?: emptyMap<String, String>()).toString())
             .putBoolean("silent", call.argument<Boolean>("silent") ?: true)
+            .putBoolean("vibrate", call.argument<Boolean>("vibrate") ?: false)
             .apply()
         PrayerScheduler.scheduleNext(this)
         PrayerForegroundService.apply(this)
@@ -108,7 +204,7 @@ class MainActivity : FlutterActivity() {
                 val place = found?.firstOrNull()?.let {
                     val town = it.locality ?: it.subAdminArea ?: it.adminArea
                     mapOf(
-                        "name" to listOfNotNull(town, it.countryName).joinToString("، "),
+                        "name" to listOfNotNull(town, it.countryName).joinToString(if ((call.argument<String>("lang") ?: "ar") == "ar") "، " else ", "),
                         "code" to (it.countryCode ?: ""),
                         "lat" to it.latitude,
                         "lon" to it.longitude,
@@ -121,12 +217,25 @@ class MainActivity : FlutterActivity() {
         }.start()
     }
 
-    private fun requestNotifications() {
+    /** لا يردّ إلا بعد إغلاق نافذة الإذن، حتى لا تتصادم مع نافذة إذن الموقع. */
+    private fun requestNotifications(result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            notificationResult == null
         ) {
+            notificationResult = result
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        } else {
+            result.success(null)
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        // تحتاجه إضافة الموقع لتستلم نتيجة إذنها.
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != NOTIFICATION_REQUEST) return
+        notificationResult?.success(null)
+        notificationResult = null
     }
 
     private fun openSettings(action: String) {
@@ -180,7 +289,7 @@ class MainActivity : FlutterActivity() {
     private fun displayName(uri: Uri): String =
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
-        } ?: "ملف صوتي"
+        } ?: Store.t(this, "ملف صوتي", "Audio file", "Fichier audio")
 
     private companion object {
         const val NOTIFICATION_REQUEST = 10

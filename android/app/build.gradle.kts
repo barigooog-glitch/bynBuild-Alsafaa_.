@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    // يجب تطبيق إضافة Flutter بعد إضافات Android وKotlin.
+    // يجب تطبيق إضافة Flutter بعد إضافة أندرويد.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -17,16 +16,29 @@ android {
 
     defaultConfig {
         applicationId = "dz.alsafa.app"
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24) // تتطلبه مكتبة الإعلانات
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    // مفتاح التوقيع الثابت يأتي من متغيرات البيئة (أسرار GitHub)، ولا يُرفع إلى المستودع.
+    val keystore: String? = System.getenv("ALSAFA_KEYSTORE")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ALSAFA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ALSAFA_KEY_ALIAS")
+                keyPassword = System.getenv("ALSAFA_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // توقيع تجريبي حتى يمكن تثبيت APK. استبدله بمفتاحك قبل النشر.
-            signingConfig = signingConfigs.getByName("debug")
+            // بدون المفتاح يُوقَّع تجريبياً: يصلح للتجربة فقط ولا يقبل التحديث فوقه.
+            signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }
     }
 }

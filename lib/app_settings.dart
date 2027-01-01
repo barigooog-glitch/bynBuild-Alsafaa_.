@@ -21,8 +21,15 @@ class AppSettings extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   int seed = 0xffc98a1b;
   double fontScale = 1;
+
+  /// المظهر البني القديم؛ الأزرق هو الأصلي.
+  String skin = 'blue'; // blue أو green أو brown
+  bool get classic => skin == 'brown';
   bool persistent = true;
   bool silent = true;
+
+  /// اهتزاز لمرة واحدة عند دخول وقت كل صلاة.
+  bool vibrate = false;
   double latitude = 36.7538;
   double longitude = 3.0588;
   String city = 'الجزائر العاصمة';
@@ -35,17 +42,15 @@ class AppSettings extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     lang = _prefs.getString('lang') ?? 'ar';
-    final savedTheme = _prefs.getInt('themeMode') ??
-        (_prefs.getBool('dark') == true ? ThemeMode.dark.index : ThemeMode.system.index);
-    themeMode = ThemeMode.values[
-      savedTheme >= 0 && savedTheme < ThemeMode.values.length
-          ? savedTheme
-          : ThemeMode.system.index
-    ];
+    themeMode = ThemeMode.values[_prefs.getInt('themeMode') ??
+        (_prefs.getBool('dark') == true ? 2 : 0)];
     seed = _prefs.getInt('seed') ?? 0xffc98a1b;
     fontScale = _prefs.getDouble('fontScale') ?? 1;
+    skin = _prefs.getString('skin') ??
+        (_prefs.getBool('classic') == true ? 'brown' : 'blue');
     persistent = _prefs.getBool('persistent') ?? true;
     silent = _prefs.getBool('silent') ?? true;
+    vibrate = _prefs.getBool('vibrate') ?? false;
     latitude = _prefs.getDouble('lat') ?? latitude;
     longitude = _prefs.getDouble('lon') ?? longitude;
     city = _prefs.getString('city') ?? city;
@@ -64,8 +69,10 @@ class AppSettings extends ChangeNotifier {
     await _prefs.setInt('themeMode', themeMode.index);
     await _prefs.setInt('seed', seed);
     await _prefs.setDouble('fontScale', fontScale);
+    await _prefs.setString('skin', skin);
     await _prefs.setBool('persistent', persistent);
     await _prefs.setBool('silent', silent);
+    await _prefs.setBool('vibrate', vibrate);
     await _prefs.setDouble('lat', latitude);
     await _prefs.setDouble('lon', longitude);
     await _prefs.setString('city', city);
@@ -83,8 +90,10 @@ class AppSettings extends ChangeNotifier {
     themeMode = ThemeMode.system;
     seed = 0xffc98a1b;
     fontScale = 1;
+    skin = 'blue';
     persistent = true;
     silent = true;
+    vibrate = false;
     for (final p in prayerNames) {
       adhan[p] = true;
       offsets[p] = 0;
@@ -112,10 +121,10 @@ class AppSettings extends ChangeNotifier {
   Future<void> sync() async {
     final now = DateTime.now();
     final alarms = <Map<String, Object>>[];
-    for (var d = 0; d < scheduledDays; d++) {
+    for (var d = -1; d < scheduledDays; d++) {
       final date = DateTime(now.year, now.month, now.day + d);
       for (final entry in timesFor(date).entries) {
-        if (entry.value.isAfter(now.subtract(const Duration(minutes: 20)))) {
+        if (entry.value.isAfter(now.subtract(const Duration(hours: 24)))) {
           alarms.add({
             'name': entry.key,
             'time': entry.value.millisecondsSinceEpoch,
@@ -136,6 +145,7 @@ class AppSettings extends ChangeNotifier {
       },
       'persistent': persistent,
       'silent': silent,
+      'vibrate': vibrate,
     });
   }
 
@@ -144,6 +154,15 @@ class AppSettings extends ChangeNotifier {
     if (name == null) return;
     adhanFile = name;
     await save();
+  }
+
+  /// تحديد تلقائي مرة واحدة فقط عند أول تشغيل، حتى لا تتكرر رسالة تشغيل الموقع.
+  /// من يحدّث من نسخة سابقة (له إعدادات محفوظة) لا يُطلب منه من جديد.
+  Future<void> locateOnFirstRun() async {
+    if (_prefs.getBool('locatedOnce') ?? _prefs.containsKey('lat')) return;
+    // تُحفظ العلامة قبل الطلب: الرفض لا يعيد الرسالة في المرة القادمة.
+    await _prefs.setBool('locatedOnce', true);
+    await locate();
   }
 
   Future<void> locate() async {
