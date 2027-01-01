@@ -2,14 +2,20 @@ import 'l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'app_settings.dart';
 import 'home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize AdMob
+  await MobileAds.instance.initialize();
+
   await initializeDateFormatting('ar');
   await AppSettings.instance.load();
+
   runApp(const AlSafaApp());
 }
 
@@ -19,20 +25,28 @@ class AlSafaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings.instance;
+
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) {
         final seed = Color(settings.seed);
+
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           onGenerateTitle: (_) => tr('الصفى الإسلامي'),
           locale: Locale(lang),
-          supportedLocales: const [Locale('ar'), Locale('en'), Locale('fr')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [
+            Locale('ar'),
+            Locale('en'),
+            Locale('fr'),
+          ],
+          localizationsDelegates:
+              GlobalMaterialLocalizations.delegates,
           themeMode: settings.themeMode,
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(settings.fontScale)),
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(settings.fontScale),
+            ),
             child: child!,
           ),
           theme: ThemeData(
