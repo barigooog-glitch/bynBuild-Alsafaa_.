@@ -11,6 +11,7 @@ import 'app_settings.dart';
 import 'quran_page.dart';
 import 'extras.dart';
 import 'settings_page.dart';
+import 'banner_ad_widget.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -19,7 +20,8 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+class _HomePageState extends State<HomePage>
+    with WidgetsBindingObserver {
   final settings = AppSettings.instance;
   final _scroll = ScrollController();
   Timer? _timer;
@@ -28,7 +30,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => setState(() {}),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
@@ -40,7 +45,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _run(settings.sync);
+    if (state == AppLifecycleState.resumed) {
+      _run(settings.sync);
+    }
   }
 
   @override
@@ -51,7 +58,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function() action, [String? done]) async {
+  Future<void> _run(
+    Future<void> Function() action, [
+    String? done,
+  ]) async {
     try {
       await action();
       if (done != null) _message(done);
@@ -62,7 +72,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(text))));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr(text))),
+    );
   }
 
   void _open(Widget page) => Navigator.push(
@@ -73,9 +85,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _openSettings() => _open(const SettingsPage());
 
   void _toggleDark() => _run(() async {
-        settings.themeMode = Theme.of(context).brightness == Brightness.dark
-            ? ThemeMode.light
-            : ThemeMode.dark;
+        settings.themeMode =
+            Theme.of(context).brightness == Brightness.dark
+                ? ThemeMode.light
+                : ThemeMode.dark;
         await settings.save();
       });
 
@@ -103,13 +116,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           padding: EdgeInsets.zero,
           children: [
             _header(look),
+
+            // إعلان البانر أعلى الواجهة الرئيسية
+            const SizedBox(height: 8),
+            const Center(
+              child: BannerAdWidget(),
+            ),
+
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
               child: Column(
                 children: [
                   _dateBar(look, now),
                   const SizedBox(height: 10),
-                  _nextCard(look, next.key, next.value.difference(now)),
+                  _nextCard(
+                    look,
+                    next.key,
+                    next.value.difference(now),
+                  ),
                   const SizedBox(height: 10),
                   _timesRow(look, now, times, next.key),
                   const SizedBox(height: 10),
@@ -128,6 +152,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _header(Look look) {
     final top = MediaQuery.paddingOf(context).top;
+
     return Stack(
       children: [
         Positioned(
@@ -155,7 +180,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _round(look, Icons.settings, 'الإعدادات', _openSettings),
+              _round(
+                look,
+                Icons.settings,
+                'الإعدادات',
+                _openSettings,
+              ),
               Expanded(
                 child: Column(
                   children: [
@@ -167,7 +197,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         color: look.ink,
                       ),
                     ),
-                    Text('Al-Safa', style: TextStyle(color: look.ink)),
+                    Text(
+                      'Al-Safa',
+                      style: TextStyle(color: look.ink),
+                    ),
                     Text(
                       tr('بالصلاة .. نرتقي'),
                       style: TextStyle(color: look.ink),
@@ -188,7 +221,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _round(Look look, IconData icon, String tip, VoidCallback onTap) =>
+  Widget _round(
+    Look look,
+    IconData icon,
+    String tip,
+    VoidCallback onTap,
+  ) =>
       IconButton.filled(
         tooltip: tr(tip),
         onPressed: onTap,
@@ -200,13 +238,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
 
   Widget _dateBar(Look look, DateTime now) {
-    Widget cell(IconData icon, String label, String value) => Expanded(
+    Widget cell(IconData icon, String label, String value) =>
+        Expanded(
           child: Column(
             children: [
               Icon(icon, color: Look.brown, size: 22),
               FittedBox(
-                  child: Text(tr(label),
-                      style: TextStyle(fontSize: 11, color: look.ink))),,
+                child: Text(
+                  tr(label),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: look.ink,
+                  ),
+                ),
+              ),
               FittedBox(
                 child: Text(
                   value,
@@ -223,16 +268,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return Panel(
       child: Row(
         children: [
-          cell(Icons.calendar_month, 'التاريخ الميلادي',
-              DateFormat('yyyy-MM-dd', 'en').format(now)),
+          cell(
+            Icons.calendar_month,
+            'التاريخ الميلادي',
+            DateFormat('yyyy-MM-dd', 'en').format(now),
+          ),
           cell(Icons.location_on, 'المدينة', tr(settings.city)),
-          cell(Icons.nightlight_round, 'التاريخ الهجري', hijriDate(now)),
+          cell(
+            Icons.nightlight_round,
+            'التاريخ الهجري',
+            hijriDate(now),
+          ),
         ],
       ),
     );
   }
 
-  Widget _nextCard(Look look, String name, Duration remaining) {
+  Widget _nextCard(
+    Look look,
+    String name,
+    Duration remaining,
+  ) {
     Widget art(String file) => ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Image.asset(
@@ -250,7 +306,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Expanded(
             child: Column(
               children: [
-                Text(tr('الصلاة القادمة'), style: TextStyle(color: look.ink)),
+                Text(
+                  tr('الصلاة القادمة'),
+                  style: TextStyle(color: look.ink),
+                ),
                 Text(
                   tr('صلاة {}', tr(name)),
                   style: TextStyle(
@@ -261,11 +320,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: remaining.inMinutes < 30 ? Colors.red.shade700 : null,
-                    gradient: remaining.inMinutes < 30 ? null : Look.gradient,
+                    color: remaining.inMinutes < 30
+                        ? Colors.red.shade700
+                        : null,
+                    gradient: remaining.inMinutes < 30
+                        ? null
+                        : Look.gradient,
                     borderRadius: BorderRadius.circular(30),
                   ),
                   child: FittedBox(
@@ -276,7 +341,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: [
+                          FontFeature.tabularFigures(),
+                        ],
                       ),
                     ),
                   ),
@@ -314,20 +381,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Panel(
                 selected: name == next,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 3,
+                  vertical: 10,
+                ),
                 child: Column(
                   children: [
-                    Icon(icon,
-                        color: name == next ? Colors.white : Look.brown),
+                    Icon(
+                      icon,
+                      color: name == next ? Colors.white : Look.brown,
+                    ),
                     const SizedBox(height: 4),
-                    for (final text in [tr(name), DateFormat('HH:mm').format(time)])
+                    for (final text in [
+                      tr(name),
+                      DateFormat('HH:mm').format(time),
+                    ])
                       FittedBox(
                         child: Text(
                           text,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: name == next ? Colors.white : look.ink,
+                            color: name == next
+                                ? Colors.white
+                                : look.ink,
                           ),
                         ),
                       ),
@@ -341,7 +417,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Widget _actions(Look look) {
-    Widget action(IconData icon, String label, VoidCallback onTap) => Panel(
+    Widget action(
+      IconData icon,
+      String label,
+      VoidCallback onTap,
+    ) =>
+        Panel(
           onTap: onTap,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -350,7 +431,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               const SizedBox(width: 6),
               Flexible(
                 child: FittedBox(
-                  child: Text(tr(label), style: TextStyle(color: look.ink)),
+                  child: Text(
+                    tr(label),
+                    style: TextStyle(color: look.ink),
+                  ),
                 ),
               ),
             ],
@@ -364,20 +448,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: action(
             Icons.refresh,
             'تحديث مواقيت الصلاة',
-            () => _run(settings.sync, 'تم تحديث المواقيت والتنبيهات'),
+            () => _run(
+              settings.sync,
+              'تم تحديث المواقيت والتنبيهات',
+            ),
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           flex: 2,
-          child: action(Icons.location_on, 'تغيير الموقع', _locate),
+          child: action(
+            Icons.location_on,
+            'تغيير الموقع',
+            _locate,
+          ),
         ),
       ],
     );
   }
 
   Widget _grid(Look look) {
-    Widget tile(String title, String subtitle, Widget art, VoidCallback onTap) =>
+    Widget tile(
+      String title,
+      String subtitle,
+      Widget art,
+      VoidCallback onTap,
+    ) =>
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(4),
@@ -385,7 +481,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onTap: onTap,
               child: Column(
                 children: [
-                  SizedBox(height: 46, child: Center(child: art)),
+                  SizedBox(
+                    height: 46,
+                    child: Center(child: art),
+                  ),
                   const SizedBox(height: 4),
                   FittedBox(
                     child: Text(
@@ -399,7 +498,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   FittedBox(
                     child: Text(
                       tr(subtitle),
-                      style: TextStyle(fontSize: 11, color: look.ink),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: look.ink,
+                      ),
                     ),
                   ),
                 ],
@@ -407,7 +509,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ),
         );
-    Widget icon(IconData data) => Icon(data, size: 40, color: Look.brown);
+
+    Widget icon(IconData data) =>
+        Icon(data, size: 40, color: Look.brown);
+
     Widget picture(String file) => ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: Image.asset('assets/images/$file.jpg'),
@@ -417,22 +522,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       children: [
         Row(
           children: [
-            tile('المسجد القريب', 'ابحث عن مسجدك', icon(Icons.mosque), () {
-              _run(() => nativeChannel.invokeMethod<void>('nearbyMosques'));
-            }),
-            tile('الأذكار', 'طمأنينة قلبك', picture('tasbih'),
-                () => _open(const AdhkarPage())),
-            tile('القرآن الكريم', '60 حزباً', picture('quran'),
-                () => _open(const QuranPage())),
+            tile(
+              'المسجد القريب',
+              'ابحث عن مسجدك',
+              icon(Icons.mosque),
+              () {
+                _run(
+                  () => nativeChannel.invokeMethod<void>(
+                    'nearbyMosques',
+                  ),
+                );
+              },
+            ),
+            tile(
+              'الأذكار',
+              'طمأنينة قلبك',
+              picture('tasbih'),
+              () => _open(const AdhkarPage()),
+            ),
+            tile(
+              'القرآن الكريم',
+              '60 حزباً',
+              picture('quran'),
+              () => _open(const QuranPage()),
+            ),
           ],
         ),
         Row(
           children: [
-            tile('الوضع الليلي', 'راحة لعينيك', icon(Icons.palette),
-                _toggleDark),
-            tile('الإشعارات', 'تنبيهات ذكية', icon(Icons.notifications),
-                _openSettings),
-            tile('اتجاه القبلة', 'من موقعك', icon(Icons.explore), _showQibla),
+            tile(
+              'الوضع الليلي',
+              'راحة لعينيك',
+              icon(Icons.palette),
+              _toggleDark,
+            ),
+            tile(
+              'الإشعارات',
+              'تنبيهات ذكية',
+              icon(Icons.notifications),
+              _openSettings,
+            ),
+            tile(
+              'اتجاه القبلة',
+              'من موقعك',
+              icon(Icons.explore),
+              _showQibla,
+            ),
           ],
         ),
       ],
@@ -440,7 +575,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _showQibla() {
-    final angle = qiblaBearing(settings.latitude, settings.longitude);
+    final angle = qiblaBearing(
+      settings.latitude,
+      settings.longitude,
+    );
+
     showDialog<void>(
       context: context,
       builder: (_) => AlertDialog(
@@ -450,12 +589,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             Transform.rotate(
               angle: angle * math.pi / 180,
-              child: const Icon(Icons.navigation, size: 90, color: Look.brown),
+              child: const Icon(
+                Icons.navigation,
+                size: 90,
+                color: Look.brown,
+              ),
             ),
             const SizedBox(height: 12),
             Text(
-              tr('{}° من الشمال باتجاه عقارب الساعة.\nالسهم يفترض أن أعلى الشاشة يشير إلى الشمال.',
-                  angle.round()),
+              tr(
+                '{}° من الشمال باتجاه عقارب الساعة.\nالسهم يفترض أن أعلى الشاشة يشير إلى الشمال.',
+                angle.round(),
+              ),
               textAlign: TextAlign.center,
             ),
           ],
@@ -465,8 +610,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Widget _bottomBar(Look look) {
-    Widget item(IconData icon, String label, VoidCallback onTap,
-            {bool active = false}) =>
+    Widget item(
+      IconData icon,
+      String label,
+      VoidCallback onTap, {
+      bool active = false,
+    }) =>
         Expanded(
           child: InkWell(
             onTap: onTap,
@@ -480,7 +629,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, color: active ? Colors.white : Look.brown),
+                  Icon(
+                    icon,
+                    color: active ? Colors.white : Look.brown,
+                  ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -498,23 +650,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         );
 
-    void toTop() => _scroll.animateTo(0,
-        duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    void toTop() => _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
 
     return Material(
       color: look.card,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(26),
+      ),
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: Row(
             children: [
               item(Icons.mosque, 'الصلوات', toTop),
-              item(Icons.volume_up, 'أصوات الأذان', () => _open(const AdhanPage())),
-              item(Icons.home, 'الرئيسية', toTop, active: true),
-              item(Icons.settings, 'الإعدادات', _openSettings),
-              item(Icons.auto_awesome, 'الأذكار',
-                  () => _open(const AdhkarPage())),
+              item(
+                Icons.volume_up,
+                'أصوات الأذان',
+                () => _open(const AdhanPage()),
+              ),
+              item(
+                Icons.home,
+                'الرئيسية',
+                toTop,
+                active: true,
+              ),
+              item(
+                Icons.settings,
+                'الإعدادات',
+                _openSettings,
+              ),
+              item(
+                Icons.auto_awesome,
+                'الأذكار',
+                () => _open(const AdhkarPage()),
+              ),
             ],
           ),
         ),
